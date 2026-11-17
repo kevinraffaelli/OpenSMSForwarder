@@ -1,0 +1,257 @@
+/* SMS Forwarder Mini App (Specification §13.1, §13.4).
+   Telegram's script sets the --tg-theme-* variables from the app's theme; the
+   fallbacks cover the moment before that and a page opened outside Telegram. */
+
+:root {
+  --bg: var(--tg-theme-bg-color, #ffffff);
+  --text: var(--tg-theme-text-color, #1b1b1f);
+  --hint: var(--tg-theme-hint-color, #6b6f76);
+  --link: var(--tg-theme-link-color, #2a7ae2);
+  --button: var(--tg-theme-button-color, #2a7ae2);
+  --button-text: var(--tg-theme-button-text-color, #ffffff);
+  --secondary-bg: var(--tg-theme-secondary-bg-color, #f1f2f5);
+  --danger: var(--tg-theme-destructive-text-color, #d93a3a);
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: var(--tg-theme-bg-color, #17181c);
+    --text: var(--tg-theme-text-color, #eceef2);
+    --hint: var(--tg-theme-hint-color, #9a9ea6);
+    --link: var(--tg-theme-link-color, #6ab0ff);
+    --button: var(--tg-theme-button-color, #3d8ef0);
+    --button-text: var(--tg-theme-button-text-color, #ffffff);
+    --secondary-bg: var(--tg-theme-secondary-bg-color, #24262c);
+    --danger: var(--tg-theme-destructive-text-color, #ff6b6b);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+body {
+  font: 17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding:
+    calc(16px + var(--tg-content-safe-area-inset-top, 0px))
+    calc(16px + var(--tg-content-safe-area-inset-right, 0px))
+    calc(16px + var(--tg-content-safe-area-inset-bottom, 0px))
+    calc(16px + var(--tg-content-safe-area-inset-left, 0px));
+}
+
+main {
+  flex: 1;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+h1 {
+  font-size: 1.3rem;
+  margin: 0 0 12px;
+}
+
+p {
+  margin: 0 0 12px;
+}
+
+.hint,
+.meta {
+  color: var(--hint);
+}
+
+.meta {
+  font-size: 0.9rem;
+  margin-bottom: 8px;
+}
+
+/* The decrypted text: plain text, kept as sent, selectable. */
+.text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  background: var(--secondary-bg);
+  border-radius: 12px;
+  padding: 14px;
+  font-size: 1.05rem;
+}
+
+.error-text {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin-top: 8px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+button {
+  font: inherit;
+  min-height: 48px;
+  min-width: 96px;
+  padding: 10px 20px;
+  border-radius: 12px;
+  border: 1px solid var(--hint);
+  background: transparent;
+  color: var(--link);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button.primary {
+  border-color: var(--button);
+  background: var(--button);
+  color: var(--button-text);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+
+footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 16px;
+}
+
+h2 {
+  font-size: 1.05rem;
+  margin: 0 0 8px;
+}
+
+/* Key entry, names, Add and Forget (Specification §13.3). */
+.label {
+  display: block;
+  margin: 16px 0 6px;
+}
+
+input {
+  font: inherit;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--hint);
+  background: var(--secondary-bg);
+  color: var(--text);
+}
+
+input:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 1px;
+}
+
+.status {
+  margin-top: 12px;
+}
+
+.status:empty {
+  display: none;
+}
+
+.group {
+  border-top: 1px solid var(--secondary-bg);
+  padding-top: 16px;
+  margin-top: 20px;
+}
+
+.group > h2 + .label,
+.group > .hint + .label {
+  margin-top: 0;
+}
+
+/* The key list (Specification §13.3): one row per key, with its name and ID. */
+#key-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.key-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--secondary-bg);
+}
+
+/* The next group draws its own line. */
+.key-row:last-child {
+  border-bottom: 0;
+}
+
+.key-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.key-name,
+.key-id {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.key-name {
+  font-weight: 600;
+}
+
+.key-id {
+  color: var(--hint);
+  font-size: 0.9rem;
+}
+
+/* Forget's confirmation, moved under the row it is about. */
+.key-row .confirm {
+  flex-basis: 100%;
+  margin-top: 4px;
+}
+
+#key-list-empty {
+  margin: 0;
+}
+
+.confirm {
+  margin-top: 16px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--secondary-bg);
+}
+
+button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.actions .status {
+  margin-top: 0;
+}
+
+/* Why a typed key was refused (entry screen). */
+#entry-status {
+  color: var(--danger);
+}

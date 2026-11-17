@@ -1,0 +1,8 @@
+# Cloudflare static-asset response headers for the Mini App (Specification §13.5, §13.6).
+# Read by Cloudflare at deploy time and never served. No frame-ancestors: Telegram Web
+# embeds Mini Apps in an iframe. The CSP is the same policy as index.html's <meta>.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Cache-Control: no-cache
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'

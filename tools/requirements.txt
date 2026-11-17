@@ -1,0 +1,2 @@
+# For tools/make-icon.py only. The Android build and the Mini App need no Python.
+Pillow>=10.2

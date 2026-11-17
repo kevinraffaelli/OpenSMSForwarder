@@ -1,0 +1,24 @@
+# Build output and local machine state
+.gradle/
+.kotlin/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+node_modules/
+
+# IDE and OS files
+.idea/
+.DS_Store
+
+# Built apps: release them outside git
+*.apk
+*.aab
+*.idsig
+
+# Signing material: never in the repo (SETUP.md section 4)
+*.keystore
+*.jks
+*.p12
+*.pem

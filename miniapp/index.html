@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no, email=no, address=no">
+<title>SMS Forwarder</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script src="quiet.js"></script>
+<script src="vendor/telegram-web-app.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main>
+  <section id="loading" class="screen">
+    <p class="hint">Opening…</p>
+  </section>
+
+  <section id="message" class="screen" hidden>
+    <p id="msg-meta" class="meta"></p>
+    <p id="msg-note" class="hint status" role="status"></p>
+    <div id="msg-text" class="text"></div>
+    <div class="actions">
+      <button type="button" id="copy" class="primary">Copy</button>
+      <span id="copy-status" class="hint status" role="status"></span>
+    </div>
+  </section>
+
+  <section id="error" class="screen" hidden>
+    <p id="error-text" class="error-text" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="enter-key" class="primary" hidden>Enter key</button>
+    </div>
+  </section>
+
+  <section id="entry" class="screen" hidden>
+    <p id="entry-note" class="error-text" role="alert"></p>
+    <label for="entry-name" class="label">Name (optional)</label>
+    <input id="entry-name" type="text" autocomplete="off" maxlength="24">
+    <label for="entry-input" id="entry-label" class="label"></label>
+    <input id="entry-input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p id="entry-status" class="status" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="entry-save" class="primary">Save and open</button>
+    </div>
+    <p class="hint">The key is saved in Telegram's secure storage on this phone, so it is entered only once. The name is only a label for the Key screen of this phone.</p>
+  </section>
+
+  <section id="keys" class="screen" hidden>
+    <h1>Keys</h1>
+    <p>Keys live only in Telegram's secure storage on this phone. They are never sent anywhere.</p>
+    <p class="hint">Their names are kept there too, and stay on this phone. It can store up to 9 keys.</p>
+
+    <div class="group">
+      <h2>Stored keys</h2>
+      <ul id="key-list"></ul>
+      <p id="key-list-empty" class="hint">No keys listed yet</p>
+      <p id="list-status" class="status" role="status"></p>
+    </div>
+
+    <div class="group">
+      <h2>Add a key</h2>
+      <label for="add-name" class="label">Name (optional)</label>
+      <input id="add-name" type="text" autocomplete="off" maxlength="24">
+      <label for="add-input" class="label">Key (64 hex digits)</label>
+      <input id="add-input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="actions">
+        <button type="button" id="add" class="primary">Add</button>
+      </div>
+      <p id="add-status" class="status" role="status"></p>
+    </div>
+
+    <div class="group">
+      <h2>A key that isn't listed</h2>
+      <p class="hint">A key saved before keys had names, or one whose name couldn't be saved, is forgotten by its key ID.</p>
+      <label for="forget-input" class="label">Key ID (8 hex digits)</label>
+      <input id="forget-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="actions">
+        <button type="button" id="forget">Forget…</button>
+      </div>
+      <div id="forget-confirm" class="confirm" hidden>
+        <p id="forget-text"></p>
+        <div class="actions">
+          <button type="button" id="forget-yes" class="danger">Forget key</button>
+          <button type="button" id="forget-no">Cancel</button>
+        </div>
+      </div>
+      <p id="forget-status" class="status" role="status"></p>
+    </div>
+
+    <div class="group">
+      <h2>Erase all keys</h2>
+      <p class="hint">Removes every key and name stored on this phone. Telegram for Android keeps the place of a forgotten key, so when the key storage is full only this frees it.</p>
+      <div class="actions">
+        <button type="button" id="erase">Erase all keys…</button>
+      </div>
+      <div id="erase-confirm" class="confirm" hidden>
+        <p id="erase-text"></p>
+        <div class="actions">
+          <button type="button" id="erase-yes" class="danger">Erase all keys</button>
+          <button type="button" id="erase-no">Cancel</button>
+        </div>
+      </div>
+      <p id="erase-status" class="status" role="status"></p>
+    </div>
+
+    <div class="actions">
+      <button type="button" id="back" class="primary" hidden>Back to message</button>
+    </div>
+  </section>
+</main>
+<footer>
+  <button type="button" id="key-button">Key</button>
+</footer>
+</body>
+</html>

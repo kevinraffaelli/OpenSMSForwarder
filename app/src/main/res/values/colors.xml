@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The dark of icon.jpeg's square, as printed by tools/make-icon.py (docs/DECISIONS.md D10). -->
+    <color name="ic_launcher_background">#303742</color>
+</resources>

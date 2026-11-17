@@ -1,0 +1,9 @@
+# Only the GitHub Actions used by CI. The app's toolchain and library
+# versions are pinned on purpose (Specification.md §1), and the Mini App
+# has no npm dependencies (§13.1).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

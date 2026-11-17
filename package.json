@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Test runner config for the Mini App (Specification §13.1). No dependencies, never deployed.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test miniapp/test/*.test.js"
+  }
+}

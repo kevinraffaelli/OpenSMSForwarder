@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Mini App harness</title>
+<link rel="icon" href="data:,">
+<!-- Test harness only, never deployed (Specification §13.1). It frames the real
+     ../index.html with the verbatim Telegram script and plays Telegram's side of
+     the SecureStorage protocol from an in-memory store (10 items at most,
+     QUOTA_EXCEEDED beyond that). Run all also drives the key flows: entry,
+     restore, names, the key list, Add and Forget.
+     Serve the repo root: python3 -m http.server 8000 --bind 127.0.0.1
+     Open: http://127.0.0.1:8000/miniapp/test/harness.html -->
+<style>
+  :root { color-scheme: light dark; --line: #8884; }
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 0; padding: 16px; display: grid; gap: 16px;
+         grid-template-columns: minmax(280px, 1fr) 400px; }
+  @media (max-width: 760px) { body { grid-template-columns: 1fr; } }
+  fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 12px; }
+  label { display: block; margin: 6px 0; }
+  select, button { font: inherit; padding: 6px 10px; max-width: 100%; }
+  iframe { width: 390px; height: 720px; border: 1px solid var(--line); border-radius: 16px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  td, th { border-bottom: 1px solid var(--line); padding: 3px 6px; text-align: left; vertical-align: top; }
+  .pass { color: #1a8f3c; font-weight: 600; } .fail { color: #d22; font-weight: 600; }
+  #events { font: 12px ui-monospace, monospace; white-space: pre-wrap; max-height: 160px; overflow: auto; }
+</style>
+<script type="module" src="harness.js"></script>
+</head>
+<body>
+<div>
+  <h1>Mini App harness</h1>
+  <fieldset>
+    <legend>One case</legend>
+    <label>Case <select id="case"></select></label>
+    <label>Storage
+      <select id="mode">
+        <option value="present">key present (the vector's key)</option>
+        <option value="absent">key absent</option>
+        <option value="restorable">key absent, can_restore (restore succeeds)</option>
+        <option value="restoreDeclined">key absent, can_restore, restore declined</option>
+        <option value="full">key absent, 10 other keys stored (none listed)</option>
+        <option value="namesFail">key absent, saving the name list fails</option>
+        <option value="nullString">removed: the string "null"</option>
+        <option value="eraseIgnored">key present, an erase is answered "done" but erases nothing</option>
+        <option value="invalid">invalid stored value</option>
+        <option value="failed">secure_storage_failed</option>
+        <option value="silent">no answer</option>
+      </select>
+    </label>
+    <label>tgWebAppVersion <select id="version"><option>9.1</option><option>8.0</option></select></label>
+    <label>Theme <select id="theme"><option>light</option><option>dark</option></select></label>
+    <button type="button" id="load">Load</button>
+  </fieldset>
+  <fieldset>
+    <legend>All cases</legend>
+    <button type="button" id="run-all">Run all</button>
+    <p id="summary"></p>
+  </fieldset>
+  <p id="status"></p>
+  <h2>Storage events (type and item name only)</h2>
+  <div id="events"></div>
+  <h2>Results</h2>
+  <table><thead><tr><th>Case</th><th>Storage</th><th>Result</th><th>Detail</th></tr></thead><tbody id="results"></tbody></table>
+</div>
+<div id="frame-slot"></div>
+</body>
+</html>
