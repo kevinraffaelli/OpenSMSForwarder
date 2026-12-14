@@ -53,6 +53,18 @@ data class SetupChecklist(
     val showRestrictedSettingsHint: Boolean = false,
     /** READ_CONTACTS, needed only by senderName conditions (Specification §5.3, §9). */
     val contactsPermission: Boolean = false,
+    /**
+     * Notification access is granted, so messages are also read from the
+     * messaging app's and WhatsApp's notifications (Specification §14.5).
+     * Optional: it doesn't count for [landingScreen].
+     */
+    val notificationAccess: Boolean = false,
+    /**
+     * Android 15+ hides one-time codes from notification listeners unless the
+     * app-op `RECEIVE_SENSITIVE_NOTIFICATIONS` is allowed (Specification
+     * §14.5). Null when the phone has no such rule or it can't be read.
+     */
+    val sensitiveNotificationsAllowed: Boolean? = null,
 )
 
 /** The Config Activity's two screens, one per tab of the bottom bar (Specification §2). */

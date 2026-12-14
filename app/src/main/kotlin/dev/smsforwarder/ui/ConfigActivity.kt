@@ -2,6 +2,9 @@ package dev.smsforwarder.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AppOpsManager
+import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -9,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -30,6 +34,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import dev.smsforwarder.SmsForwarderApp
+import dev.smsforwarder.notify.MessageNotificationListener
 import dev.smsforwarder.persistence.ThemeMode
 import dev.smsforwarder.ui.theme.SmsForwarderTheme
 import kotlinx.coroutines.CompletableDeferred
@@ -124,6 +129,7 @@ class ConfigActivity : ComponentActivity() {
                         onRequestBatteryOpt = ::requestIgnoreBatteryOptimizations,
                         onManageUnusedAppRestrictions = ::openUnusedAppRestrictions,
                         onOpenAppInfo = ::openAppInfo,
+                        onOpenNotificationAccess = ::openNotificationAccess,
                     )
                 }
             }
@@ -147,6 +153,9 @@ class ConfigActivity : ComponentActivity() {
             showRestrictedSettingsHint = Build.VERSION.SDK_INT >= 35, // Android 15 (VANILLA_ICE_CREAM)
             contactsPermission = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) ==
                 PackageManager.PERMISSION_GRANTED,
+            notificationAccess = getSystemService(NotificationManager::class.java)
+                ?.isNotificationListenerAccessGranted(notificationListener()) == true,
+            sensitiveNotificationsAllowed = sensitiveNotificationsAllowed(),
         )
         lifecycleScope.launch {
             val status = runCatching {
@@ -184,9 +193,43 @@ class ConfigActivity : ComponentActivity() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
     }
 
+    private fun notificationListener() = ComponentName(this, MessageNotificationListener::class.java)
+
+    /** Specification §14.5: this app's own page under Notification access, or the list. */
+    private fun openNotificationAccess() {
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+                    Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                    notificationListener().flattenToString(),
+                )
+            )
+        }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        }
+    }
+
+    /**
+     * Whether Android lets this app's listener see one-time codes
+     * (Specification §14.5). Android 15+ hides them unless this app-op is
+     * allowed, which only adb can do; null before Android 15 and when the
+     * app-op can't be read.
+     */
+    private fun sensitiveNotificationsAllowed(): Boolean? {
+        if (Build.VERSION.SDK_INT < 35) return null // Android 15 (VANILLA_ICE_CREAM)
+        val appOps = getSystemService(AppOpsManager::class.java) ?: return null
+        return runCatching {
+            appOps.unsafeCheckOpNoThrow(OP_RECEIVE_SENSITIVE_NOTIFICATIONS, Process.myUid(), packageName) ==
+                AppOpsManager.MODE_ALLOWED
+        }.getOrNull()
+    }
+
     private companion object {
         // androidx.activity's default navigation-bar scrims (used for 3-button navigation).
         val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
         val DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
+
+        /** `AppOpsManager.OPSTR_RECEIVE_SENSITIVE_NOTIFICATIONS`, which the SDK hides. */
+        const val OP_RECEIVE_SENSITIVE_NOTIFICATIONS = "android:receive_sensitive_notifications"
     }
 }

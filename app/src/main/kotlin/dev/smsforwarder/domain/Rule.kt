@@ -82,9 +82,27 @@ sealed class Predicate {
     ) : Predicate()
 }
 
-/** In-memory SMS representation seen by the rule engine (Specification §6 step 1). */
+/**
+ * In-memory message seen by the rule engine (Specification §6 step 1). It is
+ * an SMS, or a message read from a notification (Specification §14); in that
+ * case [from] is the sender as the notification shows it, a name or a number.
+ * Never persisted.
+ */
 data class Sms(
     val from: String,
     val body: String,
     val timestamp: Long,
-)
+    val source: Source = Source.SMS,
+) {
+    /** Where the message was read (Specification §14.1). */
+    enum class Source {
+        /** The `SMS_RECEIVED` broadcast. */
+        SMS,
+
+        /** A notification of the phone's default messaging app (RCS, MMS, a withheld SMS). */
+        MESSAGES,
+
+        /** A WhatsApp notification. */
+        WHATSAPP,
+    }
+}

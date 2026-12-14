@@ -17,7 +17,9 @@ import dev.smsforwarder.telegram.MiniAppUrl
 import dev.smsforwarder.telegram.TelegramClient
 import dev.smsforwarder.telegram.TelegramSender
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -42,7 +44,8 @@ import java.util.concurrent.TimeUnit
 /**
  * The whole forwarding pipeline (Specification §6) against MockWebServer:
  * real repositories, rule engine, formatter, builder, sender and client.
- * The canary: no part of the SMS ever appears in a request.
+ * The canary: no part of the SMS ever appears in a request. The last tests
+ * cover messages read from notifications (Specification §14).
  */
 class ForwarderTest {
 
@@ -229,6 +232,136 @@ class ForwarderTest {
         assertFalse(s.config.setForwardingEnabled(true))
 
         assertNull(s.forwarder.forward(Sms(sender, body, timestamp = 0L)))
+
+        assertEquals(0, server.requestCount)
+    }
+
+    // --- Messages read from notifications (Specification §14) ---
+
+    private val ok = """{"ok":true,"result":{"message_id":1}}"""
+    private val shownName = "Alice Smith"
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun messagesNotification_waitsForTheSms_thenIsSentOnlyAsCiphertext() = runTest {
+        val s = setup()
+        reply(200, ok)
+        val before = currentTime
+
+        val outcome = s.forwarder.forward(Sms(shownName, body, timestamp = 0L, source = Sms.Source.MESSAGES))
+
+        assertEquals(TelegramSender.Outcome.Sent, outcome)
+        assertTrue(currentTime - before >= Forwarder.NOTIFICATION_GRACE_MS)
+        val requests = takeRequests()
+        assertEquals(1, requests.size)
+        assertNoSmsContent(requests, shownName, "Alice")
+        assertEquals(
+            listOf(ReferenceDecoder.Ok(1, 1, "Message from $shownName\n1970-01-01T00:00:00\n$body")),
+            decryptAll(requests[0]),
+        )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun whatsApp_isSentAtOnce_onlyAsCiphertext() = runTest {
+        val s = setup()
+        reply(200, ok)
+        val before = currentTime
+
+        val outcome = s.forwarder.forward(Sms(shownName, body, timestamp = 0L, source = Sms.Source.WHATSAPP))
+
+        assertEquals(TelegramSender.Outcome.Sent, outcome)
+        assertEquals(before, currentTime)
+        val requests = takeRequests()
+        assertEquals(1, requests.size)
+        assertNoSmsContent(requests, shownName, "Alice", "WhatsApp")
+        assertEquals(
+            listOf(ReferenceDecoder.Ok(1, 1, "WhatsApp from $shownName\n1970-01-01T00:00:00\n$body")),
+            decryptAll(requests[0]),
+        )
+    }
+
+    @Test
+    fun smsThenItsNotification_isForwardedOnce() = runTest {
+        val s = setup()
+        reply(200, ok)
+
+        assertEquals(TelegramSender.Outcome.Sent, s.forwarder.forward(Sms(sender, body, timestamp = 0L)))
+        // The messaging app shows the same SMS: line breaks may differ.
+        val shown = Sms(sender, body.replace(" ", "\n"), timestamp = 0L, source = Sms.Source.MESSAGES)
+        assertNull(s.forwarder.forward(shown))
+
+        assertEquals(1, server.requestCount)
+        // That mark is used up: a later message with the same text is a new one.
+        reply(200, ok)
+        assertEquals(TelegramSender.Outcome.Sent, s.forwarder.forward(shown))
+    }
+
+    @Test
+    fun anSmsThatMatchedNoRule_stillTakesItsNotification() = runTest {
+        val s = setup()
+        // Only the number matches, and the notification shows a name.
+        s.rules.update {
+            listOf(Rule("r1", "Bank", enabled = true, predicates = listOf(Predicate.FromNumber("+15559990000"))))
+        }
+
+        assertNull(s.forwarder.forward(Sms(sender, body, timestamp = 0L)))
+        assertNull(s.forwarder.forward(Sms(shownName, body, timestamp = 0L, source = Sms.Source.MESSAGES)))
+
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun notificationThenALateSms_isForwardedOnce() = runTest {
+        val s = setup()
+        reply(200, ok)
+
+        val fromNotification = Sms(shownName, body, timestamp = 0L, source = Sms.Source.MESSAGES)
+        assertEquals(TelegramSender.Outcome.Sent, s.forwarder.forward(fromNotification))
+        // Android 17 hands over some code SMS three hours later (§14.4).
+        assertNull(s.forwarder.forward(Sms(sender, body, timestamp = 0L)))
+
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun aNotificationThatMatchedNoRule_leavesTheLateSmsToTheSmsPath() = runTest {
+        val s = setup()
+        s.rules.update {
+            listOf(Rule("r1", "Bank", enabled = true, predicates = listOf(Predicate.FromNumber(sender))))
+        }
+        reply(200, ok)
+
+        // The notification shows a name, so the number rule doesn't match it.
+        assertNull(s.forwarder.forward(Sms(shownName, body, timestamp = 0L, source = Sms.Source.MESSAGES)))
+        assertEquals(TelegramSender.Outcome.Sent, s.forwarder.forward(Sms(sender, body, timestamp = 0L)))
+
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun whatsApp_isNeverTakenForAnSms() = runTest {
+        val s = setup()
+        reply(200, ok)
+        reply(200, ok)
+
+        assertEquals(TelegramSender.Outcome.Sent, s.forwarder.forward(Sms(sender, body, timestamp = 0L)))
+        val onWhatsApp = Sms(shownName, body, timestamp = 0L, source = Sms.Source.WHATSAPP)
+        assertEquals(TelegramSender.Outcome.Sent, s.forwarder.forward(onWhatsApp))
+
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun notifications_obeyTheSwitchAndTheRules() = runTest {
+        val off = setup(switchOn = false)
+        assertNull(off.forwarder.forward(Sms(shownName, body, timestamp = 0L, source = Sms.Source.MESSAGES)))
+        assertNull(off.forwarder.forward(Sms(shownName, body, timestamp = 0L, source = Sms.Source.WHATSAPP)))
+
+        val on = setup()
+        val noKeyword = "$canary no keyword here"
+        assertNull(on.forwarder.forward(Sms(shownName, noKeyword, timestamp = 0L, source = Sms.Source.MESSAGES)))
+        assertNull(on.forwarder.forward(Sms(shownName, noKeyword, timestamp = 0L, source = Sms.Source.WHATSAPP)))
 
         assertEquals(0, server.requestCount)
     }

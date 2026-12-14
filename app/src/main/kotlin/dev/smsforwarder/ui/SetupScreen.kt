@@ -39,7 +39,8 @@ import dev.smsforwarder.persistence.ThemeMode
 
 /**
  * The **Setup** screen (Specification §2): the status card, then the cards in
- * §4's order (Telegram, Encryption, the §9 checklist) and Appearance.
+ * §4's order (Telegram, Encryption, the §9 checklist), the optional
+ * notification card (§14.5) and Appearance.
  */
 @Composable
 internal fun SetupScreen(
@@ -50,6 +51,7 @@ internal fun SetupScreen(
     onRequestBatteryOpt: () -> Unit,
     onManageUnusedAppRestrictions: () -> Unit,
     onOpenAppInfo: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val missingItems by viewModel.missingItems.collectAsStateWithLifecycle()
@@ -104,6 +106,9 @@ internal fun SetupScreen(
                 onOpenAppInfo = onOpenAppInfo,
                 onRequestContacts = onRequestContacts,
             )
+        }
+        item {
+            NotificationCard(checklist = checklist, onOpenNotificationAccess = onOpenNotificationAccess)
         }
         item {
             AppearanceCard(theme = theme, onSelect = { viewModel.setTheme(it) })
@@ -323,6 +328,64 @@ private fun SetupChecklistCard(
         }
     }
 }
+
+/**
+ * Specification §14.5: the optional second trigger. Notification access is its
+ * only switch; on Android 15+ one-time codes also need an app-op that only adb
+ * can set.
+ */
+@Composable
+private fun NotificationCard(checklist: SetupChecklist, onOpenNotificationAccess: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Messages that aren't SMS (optional)", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "With notification access, this app also reads the message notifications of this phone's " +
+                    "messaging app (RCS chats, and codes Android holds back from apps) and of WhatsApp. " +
+                    "Your rules apply to them too. It reads no other app's notifications.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    if (checklist.notificationAccess) "Notification access: on" else "Notification access: off",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(onClick = onOpenNotificationAccess) { Text("Open") }
+            }
+            if (checklist.notificationAccess) {
+                when (checklist.sensitiveNotificationsAllowed) {
+                    true -> Text("One-time codes in notifications: readable", style = MaterialTheme.typography.bodyMedium)
+                    false -> {
+                        Text(
+                            "One-time codes in notifications: hidden by Android",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Text(
+                            "To read them, run this once from a computer, then turn notification access off " +
+                                "and on again:\n$SENSITIVE_NOTIFICATIONS_COMMAND",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    null -> Unit // Before Android 15 nothing is hidden.
+                }
+                Text(
+                    "Muted chats, a chat that is open, and WhatsApp with previews off show nothing to read.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+/** Specification §14.5: only adb can allow this app-op. */
+private const val SENSITIVE_NOTIFICATIONS_COMMAND =
+    "adb shell cmd appops set --user 0 dev.smsforwarder RECEIVE_SENSITIVE_NOTIFICATIONS allow"
 
 /** Specification §9 items 4–8, which the app can't check itself. */
 private val CHECKLIST_REMINDERS = listOf(

@@ -17,6 +17,9 @@ specifies:
    behavior, permissions, unattended operation, and module boundaries.
 4. The **end-to-end encryption** of forwarded SMSs (§12) and the
    **Telegram Mini App** that decrypts them on the owner's phone (§13).
+5. The optional **notification reader** for messages that don't arrive
+   as SMS: RCS chats, code SMS that Android withholds, and WhatsApp
+   (§14).
 
 Target device assumptions (Google Pixel 8a, Android 12+ / API 31+) and
 the outer architecture (single APK = Config Activity + SMS receiver,
@@ -39,6 +42,7 @@ plus the Mini App on the owner's phone) come from
 - [11. Measurements and Open Items](#11-measurements-and-open-items)
 - [12. End-to-End Encryption](#12-end-to-end-encryption)
 - [13. Telegram Mini App](#13-telegram-mini-app)
+- [14. Messages Read from Notifications](#14-messages-read-from-notifications)
 
 The numbered decisions this file cites (D2, D8 and so on) are in
 [`docs/DECISIONS.md`](docs/DECISIONS.md).
@@ -110,6 +114,7 @@ separate static site in the same repository:
 ├── src/main/kotlin/dev/smsforwarder/
 │   ├── ui/            # Config Activity (two Compose screens: Setup and Rules) + setup checklist + rule editor dialog
 │   ├── sms/           # SMS_RECEIVED BroadcastReceiver (the trigger) + Forwarder (the §6 pipeline, pure JVM)
+│   ├── notify/        # Notification listener (the optional second trigger, §14) + its intake and de-duplication (pure JVM)
 │   ├── rules/         # Rule engine (§5) + the editor's rule draft and its validation
 │   ├── domain/        # Rule / Predicate / Sms models
 │   ├── telegram/      # Bot API client, sender (retry policy), message format, delivery status
@@ -117,13 +122,13 @@ separate static site in the same repository:
 │   ├── contacts/      # Contacts resolver for the sender-name rule
 │   ├── persistence/   # DataStore wrappers (rules, config)
 │   └── di/            # AppContainer (manual DI)
-└── src/test/kotlin/dev/smsforwarder/{telegram,crypto,rules,domain,persistence,sms,ui}/   # JVM unit tests
+└── src/test/kotlin/dev/smsforwarder/{telegram,crypto,rules,domain,persistence,sms,notify,ui}/   # JVM unit tests
 miniapp/               # Telegram Mini App, served as static files (§13)
 testvectors/           # generate-crypto-v1.mjs and its output crypto-v1.json, shared by both test suites (§12.5)
 package.json           # test-only: {"private", "type": "module"} and a "test" script; no dependencies, never deployed
 tools/make-icon.py     # developer tool: makes the launcher icon PNGs from icon.jpeg; not part of the Gradle build
 icon.jpeg              # the launcher icon's source picture; not in the APK
-docs/DECISIONS.md      # the numbered design decisions (D1–D12) and defaults this file cites
+docs/DECISIONS.md      # the numbered design decisions (D1–D14) and defaults this file cites
 docs/images/           # the README's screenshots
 ```
 
@@ -138,7 +143,9 @@ the classpath and Gradle re-runs them whenever a vector changes.
 `telegram/`, `crypto/`, `rules/` and `domain/` have no `android.*`
 imports, so they are unit-tested on the host, and neither does
 `sms/Forwarder`, so the whole forwarding flow (§6) is tested there
-against a mock Bot API. The rule engine gets
+against a mock Bot API. In `notify/`, `NotificationIntake` and
+`RecentMessages` are pure JVM too; only `MessageNotificationListener`
+touches Android. The rule engine gets
 contacts through the `rules/ContactNameLookup` interface and takes the
 time zone as a parameter; `RuleRepository` and `ConfigRepository` take their DataStores, so tests
 use a temporary file.
@@ -147,15 +154,15 @@ The Config Activity shows two screens, each a tab of a bottom bar:
 
 | Screen    | Holds                                                                                                                                                              |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Setup** | The status card with **Forward SMS**; the Telegram bot (token, Detect chat); encryption (Mini App URL, key, **Send test message**); the §9 checklist; Appearance. |
+| **Setup** | The status card with **Forward SMS**; the Telegram bot (token, Detect chat); encryption (Mini App URL, key, **Send test message**); the §9 checklist; the optional notification card (§14.5); Appearance. |
 | **Rules** | The same status card; the rule list; **Add rule**.                                                                                                                 |
 
 - A launch opens on **Rules** when setup is complete: the token, chat,
   Mini App URL and key are valid (§6 step 2) and §9 items 1–3 are done.
   An item the device doesn't have counts as done. Otherwise it opens on
   **Setup**.
-- The §9 reminders (items 4–8), the contacts permission and the
-  **Forward SMS** switch don't count.
+- The §9 reminders (items 4–8), the contacts permission, the
+  notification card (§14.5) and the **Forward SMS** switch don't count.
 - The screen is decided once per launch. The splash screen stays up
   until the stored config and the checklist are known, so the app never
   opens on one tab and jumps to the other. A rotation keeps the
@@ -317,7 +324,7 @@ those listed in `ProjectDescription.md`; their exact match semantics:
 | `containsKeyword` | `sms.body.contains(keyword, ignoreCase = true)`                                  | Substring, case-insensitive. An empty or blank keyword never matches.                                                                                                                                                                                                                                                                                                                  |
 | `fromNumber`      | normalized `sms.from` equals normalized configured number, ignoring case         | Both sides are stripped of `+`, whitespace, `-`, `(` and `)`; letters are kept, so alphanumeric sender IDs such as `MyBank` work (and don't match `MTN`). An empty normalized configured value never matches. National and +E.164 forms are **not** equal (`0825550100` ≠ `+27825550100`), so the UI says "enter it as the SMS shows it". The rule editor opens the phone keypad, with an **ABC** toggle to the letter keyboard for alphanumeric sender IDs.                                            |
 | `regex`           | `Pattern.compile(pattern).matcher(body).find()`                                  | Default options, so it matches anywhere in the body. An empty or blank pattern never matches. An invalid pattern evaluates to false and never throws at match time. The rule editor shows the error and saves that predicate disabled, so it never applies until the pattern is fixed; the rule list flags it.                                                                                                                                                                         |
-| `senderName`      | configured name equals the resolved contact display name for `sms.from`          | Requires READ_CONTACTS (§9). Comparison case-insensitive, trimmed. If contacts are unavailable or no match found, the predicate evaluates to **false**, not an error. The contact lookup uses the digits of `sms.from` and is skipped when there are none.                                                                                                                             |
+| `senderName`      | configured name equals the resolved contact display name for `sms.from`          | Requires READ_CONTACTS (§9). Comparison case-insensitive, trimmed. If contacts are unavailable or no match found, the predicate evaluates to **false**, not an error. The contact lookup uses the digits of `sms.from` and is skipped when there are none. For a message read from a notification (§14.3) the sender it shows is compared instead, with no contact lookup and no permission.                                                                                                                             |
 | `timeWindow`      | the local time of `sms.timestamp` (device TZ) falls within the window on its day | Evaluated to the minute: 17:00:59 is inside `[…, 17:00]`. `startMinutes`/`endMinutes` are minutes since midnight; either outside 0..1439 ⇒ never matches. `days` are ISO weekdays (1 = Mon … 7 = Sun); values outside 1..7 are ignored, and an empty set never matches. `start ≤ end`: inclusive window on a configured day; `start == end` is a one-minute window. `end < start`: the window starts on a configured day and ends the next day, and the part after midnight belongs to the start day (Fri 22:00–02:00 with days = {5} matches Sat 01:00 but not Fri 01:00). |
 | `forwardAll`      | always matches                                                                   | Intended as the only predicate on a catch-all rule. In a `match: "all"` rule it changes nothing; in a `match: "any"` rule it makes the whole rule match.                                                                                                                                                                                                                               |
 
@@ -367,6 +374,11 @@ The receiver holds the broadcast with `goAsync()` for at most ~9 s (the
 system allows ~10 s). The work runs in the process-wide coroutine scope,
 so a send still in flight at that point may finish afterwards.
 WorkManager is not used because it would write the SMS to disk.
+
+A message read from a notification (§14) is the same in-memory object,
+with its `source`. It first waits out §14.4, which keeps an SMS and the
+notification about it from both being forwarded, and then goes through
+steps 2–7 unchanged. In step 5 the first line names its source (§14.3).
 
 All forwarded traffic goes to **one destination only**: the owner's
 private chat with the bot.
@@ -419,6 +431,9 @@ What is **not** persisted, per `ProjectDescription.md` non-goals:
 - Forwarding outcomes, logs, history, counts, last-seen.
 - Any buffer / retry queue.
 - Encrypted payloads.
+- What the notification reader remembers (§14.2, §14.4): the time of the
+  newest message handled per conversation, and SHA-256 marks of recent
+  texts. Both are in memory only and hold no text.
 
 Config values are re-validated whenever they are read for forwarding
 (§6 step 2), so a stored value that is missing or invalid fails closed:
@@ -454,6 +469,7 @@ other storage.
 | `READ_CONTACTS`                        | `senderName` predicate (§5.3)                              | Runtime, only when the user asks. App works without it; the rule simply evaluates to false.                      |
 | `INTERNET`                             | Bot API calls (§3)                                         | Install time.                                                                                                    |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | Network access during Doze / App Standby while unattended  | From the setup checklist.                                                                                        |
+| Notification access (a special access) | Read the messaging app's and WhatsApp's message notifications (§14) | Optional. From the Setup screen's notification card, or over adb (§14.5).                               |
 
 Lifecycle:
 
@@ -461,6 +477,11 @@ Lifecycle:
   trigger; Android starts the process for each SMS — also after reboots
   and process death. The Config Activity is only for setup and rules.
 - `SMS_DELIVER` is not used: it only reaches the default SMS app.
+- The one exception to "no long-running service" is the optional
+  notification listener of §14 (`docs/DECISIONS.md` D13). Android binds
+  it while notification access is granted, and keeps the app's process
+  alive for it. It only answers Android's callbacks: no polling, no
+  foreground service, no work of its own between messages.
 
 Unattended operation — the one-time on-site checklist (the Setup screen
 shows live status for the first three). "Unattended" means that nobody
@@ -493,6 +514,10 @@ everyday use by someone who doesn't operate the app
    account is kept, and a domain of their own is on auto-renew. A
    `workers.dev` name has no domain to renew.
 
+Optional, for messages that don't arrive as SMS: notification access
+and, on Android 15 and later, the one-time-code app-op (§14.5). The
+Setup screen shows the state of both.
+
 ---
 
 ## 10. Non-Goals (Reaffirmed)
@@ -504,8 +529,15 @@ they constrain the mechanisms above:
   and only as ciphertext (§12).
 - **No SMS, call, or forwarding history is persisted** — only rules and
   configuration.
-- **No polling.** Triggering is event-driven via the SMS receiver.
-- No other channel ever carries SMS content.
+- **No polling.** Triggering is event-driven via the SMS receiver, and
+  via Android's notification callbacks when the owner turns that on
+  (§14).
+- No other channel ever carries SMS content. The same holds for every
+  message read from a notification.
+- **Only two apps' notifications are read** (§14.1): the default
+  messaging app's and WhatsApp's. Notification access covers every
+  app's notifications, so the listener drops all others on their package
+  name, before reading anything in them.
 - **Trust model (§12–§13).** Telegram's servers, and anyone who can read
   the chat, see only ciphertext plus metadata: when a message arrived,
   its length rounded up to the next 256 bytes, how many parts it has,
@@ -528,8 +560,9 @@ they constrain the mechanisms above:
 ## 11. Measurements and Open Items
 
 One item is open: **Message format**, at the end of this section, a
-deferred feature. The first item is resolved and is kept as the record
-of what was measured, because §4, §12.4, §13.2 and §13.3 rely on it.
+deferred feature. The first two items are resolved and are kept as the
+record of what was measured: §4, §12.4, §13.2 and §13.3 rely on the
+first, §14 on the second.
 
 - **Button URL limit and client behavior: resolved (2026-11-15).** These
   were measured with a test bot and the owner's phone, using a probe
@@ -615,6 +648,63 @@ of what was measured, because §4, §12.4, §13.2 and §13.3 rely on it.
   | Emulator: screens (§2) | An update install with complete setup landed on Rules; a fresh install on a second emulator landed on Setup. A rotation kept the selected tab and an open rule draft. Both tabs were checked in light and dark. |
   | Emulator: **Remove key** (§12.1) | Cancel kept the key. Confirm gave "Not set up. Missing: encryption key." with the switch off and disabled, and a matching SMS sent nothing. Saving a key gave "Key set · ID 11ab8789" and "Paused" with the switch still off, and a matching SMS sent nothing. With the switch on, a matching SMS gave "Last send OK", and **Send test message** gave "Test message sent". |
   | Emulator: logcat | No SMS text, key ID or token, and nothing from the app. The key appeared once, in adbd's own record of the test tooling's `adb shell input text` command, never from the app. |
+- **Messages that don't arrive as SMS: resolved (2026-12-14).** Found
+  during an on-site install: a test message sent from another phone
+  arrived as an RCS chat and was not forwarded. These were measured on
+  a Pixel 8a emulator (Android 17, API 37; Google Messages as the
+  default messaging app; Android System Intelligence as the notification
+  assistant) with `adb emu sms send` and a debug build:
+
+  | Check | Result |
+  | ----- | ------ |
+  | Plain code SMS ("Your OTP is …") | `SMS_RECEIVED` was delivered to the app (target API 34). |
+  | Code SMS whose last line is `@example.com #<code>` (WebOTP format) | `SMS_RECEIVED` went to the messaging app only, **not** to this app. The messaging app's notification appeared at once, with the whole text. |
+  | Code SMS ending in a made-up 11-character app hash | Delivered to the app. A hash of an installed app wasn't tested. |
+  | The messaging app's notification | Category `msg`; a `MessagingStyle` with one entry per unread message (`sender`, `text`, `time`). An unknown sender is shown as its number. One notification per conversation, plus a group summary without text. The system marked every code text as sensitive. |
+  | Default-app lookup | `Telephony.Sms.getDefaultSmsPackage` returned null until the manifest got its `smsto:` `<queries>` entry (§14.1). |
+  | Code notification, app-op at its default | The listener was called, but the text was hidden and no rule matched. An ordinary text with the same rule word was forwarded. |
+  | App-op allowed, listener not rebound | Still hidden. |
+  | App-op allowed, listener rebound | Forwarded, about 6 s after the SMS (the 5 s wait of §14.4). |
+  | Plain SMS with both triggers on | Forwarded once: the SMS path sent it and the notification path dropped it. |
+  | WebOTP-format SMS with both triggers on | No SMS broadcast reached the app; the message was forwarded from the notification. |
+  | Two messages in one conversation | Two forwards. The second notification listed both messages and gave only the new one. |
+  | A `MessagingStyle` notification of another app, with a matching text | Not read; nothing forwarded. |
+  | `logcat` | No message text from the app's process. |
+
+  Not measured there: WhatsApp (it can't run on the emulator, so its
+  part is unit-tested with made-up notifications), a real RCS message, a
+  reply typed from the notification, and whether Android hands a
+  withheld SMS over after the three hours.
+
+  **On a real phone (2026-12-14).** A Pixel 8a (Android 17, API 37),
+  the release build, updated from 1.0.1 over adb. "Seen" means read
+  from the phone over adb; "reported" means the owner saw it in
+  Telegram.
+
+  | Check | Result |
+  | ----- | ------ |
+  | Update install | Seen: the token, key, rules, permissions and battery settings were kept. |
+  | The two adb commands of §14.5 | Seen: both were accepted on the release build, and the listener was live. Turning notification access off and on was enough to put the app-op into effect. |
+  | RCS chat message that matches a rule | Reported: forwarded once, first line "Message from". The text held a code, so the app-op works on the phone. |
+  | RCS chat message that matches no rule | Reported: nothing. |
+  | WhatsApp message that matches a rule | Reported: forwarded once, first line "WhatsApp from". It held a code too. |
+  | WhatsApp message that matches no rule | Reported: nothing. |
+  | SMS whose last line is `@example.com #<code>` | Seen: Android sent `SMS_RECEIVED` only to a list of system packages, not to the app. Reported: the message was forwarded from the notification. |
+  | Plain code SMS | Seen: `SMS_RECEIVED` was delivered to the app, next to a restricted copy for the system list. Reported: forwarded once, first line "SMS from" with the number. |
+  | After a restart and one unlock | Seen: notification access and the app-op were still in place, the listener was live again, and `SMS_RECEIVED` reached the app. Reported: an SMS and a WhatsApp message were both forwarded. |
+  | Wi-Fi and mobile data off | Reported: an SMS was not forwarded, and the status line showed "Can't reach Telegram". |
+  | **Forward SMS** off | Reported: neither an SMS nor a WhatsApp message was forwarded; the switch was turned back on. |
+  | `logcat` | Seen: no test text in the lines from the app's process. |
+
+  Not checked on the phone: a reply typed from a notification, a muted
+  chat, and whether Android hands the withheld SMS over after three
+  hours (the app then drops it, §14.4, as long as its process was not
+  restarted in between).
+
+  One thing to know when testing: a text sent between two phones that
+  both use RCS chats travels as RCS even when it looks like an SMS. The
+  phone's broadcast history (`dumpsys activity broadcasts history`,
+  whose extras are stripped) shows whether an SMS really arrived.
 - **Message format** (§6 step 5, §12.3). v1 uses the fixed three-line
   template, now as the plaintext inside the ciphertext; a richer
   template is deferred to a future spec (see the §11 marker in
@@ -719,6 +809,9 @@ SMS from <sender>
 
 - Repeating the sender and time makes each part readable on its own, and
   makes it obvious if parts of different SMSs are ever mixed.
+- For a message read from a notification the first line names its
+  source instead: `Message from <sender>` or `WhatsApp from <sender>`
+  (§14.3).
 - The timestamp is device-local, `uuuu-MM-dd'T'HH:mm:ss` (for example
   `2026-11-15T10:14:00`).
 - The sender line stays one line and short: CR and LF become spaces, and
@@ -1129,3 +1222,157 @@ place a forwarded SMS is ever decrypted.
   could quietly repoint it (§10).
 - Supported clients: Telegram for Android and iOS with Bot API 9.0+
   (for `SecureStorage`).
+
+---
+
+## 14. Messages Read from Notifications
+
+Some messages never reach an app as an SMS, so the receiver of §6 never
+sees them:
+
+- **RCS chats** travel over the internet inside the messaging app and
+  raise no `SMS_RECEIVED`.
+- **Code SMS that Android withholds.** For three hours, Android 17 holds
+  back `SMS_RECEIVED` and filters the SMS provider for an SMS in the
+  WebOTP format (a last line `@domain #code`) or the SMS Retriever
+  format (a code with an app hash), for every app that isn't the
+  intended recipient. For an app that targets API 37 or higher it does
+  the same for any SMS that holds a one-time code, so this app stays at
+  `targetSdk` 34 (`docs/DECISIONS.md` D14).
+
+The messaging app still shows both at once, in a notification. So the
+forwarder has a second, optional trigger: it reads message notifications
+(`docs/DECISIONS.md` D13). §11 has what was measured.
+
+### 14.1 Sources
+
+Exactly two apps are read:
+
+| Source     | Package                                                                  | Covers                                               |
+| ---------- | ------------------------------------------------------------------------ | ---------------------------------------------------- |
+| `MESSAGES` | The phone's default messaging app (`Telephony.Sms.getDefaultSmsPackage`) | RCS chats, withheld code SMS, and MMS text it shows. |
+| `WHATSAPP` | `com.whatsapp` and `com.whatsapp.w4b`                                    | WhatsApp and WhatsApp Business messages.             |
+
+- The package name decides first. A notification of any other app is
+  dropped before anything in it is read.
+- There is no stored setting. Android binds the listener only while the
+  owner has granted the app **notification access**, and that is the
+  feature's only switch: with access both sources are read, without it
+  neither.
+- The manifest declares a `<queries>` entry for `smsto:` links. Without
+  it, package visibility hides the messaging app and the default-app
+  lookup returns null. A query on `SMS_DELIVER` doesn't work, because
+  Android ignores protected broadcasts in queries.
+
+### 14.2 What is read
+
+The trigger is `notify/MessageNotificationListener`, a
+`NotificationListenerService`. It is driven by Android's callbacks only:
+it doesn't poll, runs no foreground service and does no work between
+messages. Its manifest entry asks Android never to deliver ongoing
+notifications to it.
+
+For a notification of a source, `notify/NotificationIntake` decides
+which messages are new:
+
+- A `MessagingStyle` notification lists the conversation's unread
+  messages, each with a sender, a text and a time. Each incoming one
+  becomes an in-memory message `{ from, body, timestamp, source }`.
+- Never forwarded: the phone user's own replies in that list, empty
+  texts, group summaries, ongoing notifications, and a notification
+  that is neither a `MessagingStyle` nor of category `msg` (a call, a
+  backup).
+- A notification is posted again with every new message and still lists
+  the earlier ones. Per conversation the intake remembers the time of
+  the newest message it has handled and gives only later ones. It keeps
+  no text.
+- When the listener connects (at start, after a restart, when access is
+  granted), what is already showing is marked as handled and **not**
+  forwarded, and a message older than that moment counts as history.
+- A message notification without a `MessagingStyle` gives its title as
+  the sender and its text, once per text.
+
+Like the receiver, the listener persists nothing and logs nothing (§8).
+An unreadable notification is skipped.
+
+### 14.3 Sender, rules and format
+
+- `from` is the sender **as the notification shows it**: the contact's
+  name for a saved contact, otherwise the number or the sender ID.
+- All rules apply to every source; a rule can't be limited to one
+  source. `senderName` compares the shown sender directly (§5.3).
+  `fromNumber` matches when the shown sender is that number or sender
+  ID, so it doesn't match a saved contact.
+- The plaintext's first line names the source (§12.3): `SMS from`,
+  `Message from` for `MESSAGES`, `WhatsApp from` for `WHATSAPP`. The
+  visible Telegram text stays "🔒 Encrypted SMS" (§3), and the Mini App
+  needs no change: it shows the plaintext as it is.
+- The text is what the notification holds. Android caps a notification's
+  text at about 1,024 characters.
+
+### 14.4 One message, forwarded once
+
+An ordinary SMS reaches the app twice: as `SMS_RECEIVED`, and seconds
+later as the messaging app's notification. `notify/RecentMessages`
+keeps the two from both being forwarded:
+
+1. The SMS path notes each SMS it sees, forwarded or not.
+2. A `MESSAGES` message first waits `NOTIFICATION_GRACE_MS` (5 s). If
+   the SMS path saw the same text in the last 10 minutes, the message is
+   dropped: the SMS path has the number and the whole text, so it goes
+   first.
+3. Otherwise the message goes through §6 from step 2. When a rule
+   matches, its text is claimed before the send.
+4. An SMS whose text was claimed in the last 4 hours is dropped. This is
+   the withheld code SMS that Android hands over three hours later.
+
+- Each mark is used up by one match, so two equal messages in a row are
+  both forwarded.
+- A mark is the SHA-256 of the first 128 code points of the text, with
+  whitespace runs collapsed, because a notification may cut a long text
+  and lay out its line breaks differently. Marks are in memory only,
+  expire, and are bounded (64 per list). No text is kept.
+- `WHATSAPP` messages don't wait and are never matched against an SMS.
+- Accepted:
+  - if the app's process was restarted in between, a withheld SMS can be
+    forwarded a second time three hours later;
+  - if a `MESSAGES` message matched no rule, the late SMS is still
+    evaluated on its own, since its number may match where the name
+    didn't;
+  - an SMS and a message read from a notification that share their
+    first 128 characters count as one message.
+
+### 14.5 Setup
+
+Optional. On the **Setup** screen's card "Messages that aren't SMS", or
+over adb (`SETUP.md`):
+
+1. **Notification access** for the app: the card's **Open** button
+   leads to Android's setting, or
+   `adb shell cmd notification allow_listener dev.smsforwarder/dev.smsforwarder.notify.MessageNotificationListener`.
+2. **One-time codes**, on Android 15 and later. Android hides a
+   notification that holds a one-time code from a listener: the app gets
+   a placeholder with no sender and no text, which no ordinary rule
+   matches. Allowing an app-op lifts that:
+   `adb shell cmd appops set --user 0 dev.smsforwarder RECEIVE_SENSITIVE_NOTIFICATIONS allow`.
+   Only adb can do it. It takes effect when the listener is next bound:
+   turn notification access off and on, or restart the phone.
+
+The card shows whether access is granted and, on Android 15 and later,
+whether codes are readable. Neither counts for the landing screen (§2).
+
+### 14.6 Limits
+
+- Nothing to read, so nothing forwarded: a muted chat; a chat that is
+  open on the screen; the messaging app's or WhatsApp's notifications
+  switched off; WhatsApp with notification previews off.
+- The first unlock after a restart is needed here too (§9 item 4):
+  Android doesn't bind the listener before it.
+- None of this is a documented contract of either app or of the app-op.
+  An update of the messaging app, of WhatsApp or of Android can change
+  it, and on an unattended phone that shows only as messages that stop
+  arriving. The SMS path of §6 doesn't depend on any of it.
+- The rules run over the phone user's private chats in both apps. That
+  person must have agreed to it (`README.md`, "Responsible use").
+- MMS isn't handled as such. An MMS's text is forwarded only when the
+  messaging app shows it in a notification.

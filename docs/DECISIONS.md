@@ -133,6 +133,50 @@ Changes D8's storage rules for one action.
 - Untested: whether an SMS that arrives between the restart and the first
   unlock is forwarded after the unlock or not at all.
 
+### D13 — Messages read from notifications
+
+The forwarder can also read the message notifications of the phone's default
+messaging app and of WhatsApp (Specification §14).
+
+- **Why.** Two kinds of message never reach an app as an SMS:
+  - RCS chats, which travel over the internet inside the messaging app;
+  - on Android 17, code SMS in an auto-fill format, which the system
+    withholds from other apps for three hours (D14).
+
+  The messaging app still shows both at once, in a notification.
+- **How it fits "no long-running service".** Android offers one way to be
+  told about another app's notifications: a `NotificationListenerService`,
+  which Android binds itself while the owner has granted notification access.
+  The reader only answers its callbacks. It doesn't poll, runs no foreground
+  service and does no work of its own between messages. It is the one
+  exception to that rule.
+- **Two sources, nothing else.** Every other app's notification is dropped on
+  its package name, before anything in it is read.
+- **WhatsApp is always included** (owner, 2026-12-14). Notification access is
+  the feature's only switch, so there is no stored setting for it.
+- **One-time codes need a setting only adb can make.** Android 15 and later
+  hide a notification that holds a one-time code from listeners, unless the
+  app-op `RECEIVE_SENSITIVE_NOTIFICATIONS` is allowed. It takes effect when
+  the listener is next bound.
+- **Accepted limits.** The sender is what the notification shows: a name for
+  a saved contact, otherwise the number. A muted chat, a chat that is open,
+  and WhatsApp with previews off give nothing to read. None of this is a
+  documented contract of either app, so an update can change it.
+- **Consent.** The rules now also run over the phone user's private chats.
+  That person must agree to it, not only to SMS forwarding
+  ([`README.md`](../README.md), "Responsible use").
+
+### D14 — The app keeps targeting API 34
+
+- Android 17 withholds `SMS_RECEIVED` for three hours for a code SMS in the
+  WebOTP or SMS Retriever format, for every app that isn't its intended
+  recipient.
+- For an app that targets API 37 or higher, it does the same for any SMS that
+  holds a one-time code.
+- So `targetSdk` stays below 37, whatever else is upgraded. Raising it would
+  end the forwarder's main use. The codes Android withholds anyway are what
+  D13's notification reader is for.
+
 ## Defaults
 
 Smaller choices made while the specification was written. Each is also in the
@@ -212,4 +256,18 @@ The Mini App turns them into these messages (Specification §13.4):
   notice and never retries it. A missing key or Mini App URL means the SMS is
   simply dropped (§6 step 2), with no notice.
 - **No per-SMS logs**: the receiver logs nothing per SMS: no outcome, no rule
-  and no exception text. The in-memory `DeliveryStatus` is the only record.
+  and no exception text. The in-memory `DeliveryStatus` is the only record. The notification listener (D13) follows the same rule.
+
+### Notifications
+
+Specification §14.
+
+- **Wait before a notification message is forwarded**: 5 s
+  (`NOTIFICATION_GRACE_MS`), only for the messaging app's notifications, so
+  the SMS path can go first.
+- **Marks**: an SMS is remembered for 10 minutes, a claim from a notification
+  for 4 hours; 64 of each at most; a mark is the SHA-256 of the first 128
+  code points of the text with whitespace runs collapsed.
+- **Conversations remembered**: 256.
+- **On connecting**, what is already showing is marked as handled and not
+  forwarded.

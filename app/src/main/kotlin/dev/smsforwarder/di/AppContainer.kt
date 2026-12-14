@@ -3,6 +3,8 @@ package dev.smsforwarder.di
 import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
 import dev.smsforwarder.contacts.ContactsResolver
+import dev.smsforwarder.notify.NotificationIntake
+import dev.smsforwarder.notify.RecentMessages
 import dev.smsforwarder.persistence.ConfigRepository
 import dev.smsforwarder.persistence.RuleRepository
 import dev.smsforwarder.rules.RuleEngine
@@ -22,6 +24,7 @@ interface AppContainer {
     val telegramClient: TelegramClient
     val telegramSender: TelegramSender
     val deliveryStatus: DeliveryStatus
+    val notificationIntake: NotificationIntake
     val forwarder: Forwarder
     val appScope: CoroutineScope
 }
@@ -63,6 +66,9 @@ class AppContainerImpl(private val appContext: Context) : AppContainer {
 
     override val deliveryStatus: DeliveryStatus = DeliveryStatus()
 
+    /** Which notification messages were already handled (Specification §14.2). In memory only. */
+    override val notificationIntake: NotificationIntake = NotificationIntake()
+
     override val forwarder: Forwarder = Forwarder(
         config = configRepository,
         rules = ruleRepository,
@@ -70,5 +76,8 @@ class AppContainerImpl(private val appContext: Context) : AppContainer {
         contacts = contactsResolver,
         sender = telegramSender,
         status = deliveryStatus,
+        // One instance for both triggers, so an SMS and the notification about
+        // it are forwarded once (Specification §14.4).
+        recent = RecentMessages(),
     )
 }

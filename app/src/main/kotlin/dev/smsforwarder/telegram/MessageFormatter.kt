@@ -1,19 +1,24 @@
 package dev.smsforwarder.telegram
 
 import dev.smsforwarder.crypto.PartSplitter
+import dev.smsforwarder.domain.Sms
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Renders the SMS into the v1 template (Specification §6 step 5, §12.3):
+ * Renders the message into the v1 template (Specification §6 step 5, §12.3):
  *
  * ```
  * SMS from <sender>
  * <local timestamp>
  * <body>
  * ```
+ *
+ * The first line names where the message was read (Specification §14.3):
+ * `SMS from`, `Message from` (the messaging app's notification) or
+ * `WhatsApp from`.
  *
  * [smsParts] and [testParts] produce the plaintext parts that get encrypted
  * (Specification §12.3–§12.4): the two header lines repeat in every part and
@@ -46,9 +51,10 @@ object MessageFormatter {
     private val TIMESTAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss", Locale.ROOT)
 
     /**
-     * The SMS as 1–3 plaintext parts for the part [budget]
+     * The message as 1–3 plaintext parts for the part [budget]
      * ([dev.smsforwarder.crypto.UrlBudget.partBudget]), each part starting
-     * with `SMS from <sender>\n<timestamp>\n` (Specification §12.3–§12.4).
+     * with `SMS from <sender>\n<timestamp>\n` (Specification §12.3–§12.4), or
+     * with the first line of its [source] (§14.3).
      */
     fun smsParts(
         from: String,
@@ -56,9 +62,17 @@ object MessageFormatter {
         timestampMillis: Long,
         budget: Int,
         zone: ZoneId = ZoneId.systemDefault(),
+        source: Sms.Source = Sms.Source.SMS,
     ): List<String> {
-        val header = "SMS from " + senderLine(from) + "\n" + timestamp(timestampMillis, zone) + "\n"
+        val header = label(source) + " from " + senderLine(from) + "\n" + timestamp(timestampMillis, zone) + "\n"
         return PartSplitter.split(header, body, budget)
+    }
+
+    /** The first word of the header, by source (Specification §14.3). */
+    internal fun label(source: Sms.Source): String = when (source) {
+        Sms.Source.SMS -> "SMS"
+        Sms.Source.MESSAGES -> "Message"
+        Sms.Source.WHATSAPP -> "WhatsApp"
     }
 
     /**

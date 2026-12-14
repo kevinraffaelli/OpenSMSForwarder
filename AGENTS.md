@@ -28,11 +28,17 @@ predicate types, per-predicate switches, Match all/any). The Mini App
 is published as a Cloudflare Worker with static assets (`Specification.md`
 §13.6). The checks with a test bot, a real phone and an emulator
 passed, and so did the re-check after the two-screen and key-list
-changes (`Specification.md` §11). The current version is 1.0.1
-(`CHANGELOG.md`). `SETUP.md` is the install runbook: what to prepare,
-the on-site install, the acceptance checks, what to do afterwards, and
-how the release APK is built and checked. A trial install of 1.0.0 on a
-real phone passed on 2026-11-16. The project is in maintenance.
+changes (`Specification.md` §11). The current version is 1.1.0
+(`CHANGELOG.md`). It added an optional second trigger: with
+notification access, the app also reads the message notifications of
+the phone's default messaging app and of WhatsApp, for messages that
+never arrive as SMS (`Specification.md` §14, `docs/DECISIONS.md` D13).
+`SETUP.md` is the install runbook: what to prepare, the on-site
+install, the acceptance checks, what to do afterwards, and how the
+release APK is built and checked. A trial install of 1.0.0 on a real
+phone passed on 2026-11-16, and 1.1.0's notification reader was checked
+on a real Pixel 8a on 2026-12-14 (`Specification.md` §11). The project
+is in maintenance.
 
 The repository is public. `CONTRIBUTING.md` lists the checks every
 change must pass, `SECURITY.md` says how to report a vulnerability, and
@@ -66,9 +72,20 @@ URL, bot name, chat, key, token, home path or APK hash.
 - Trigger: **event-driven, manifest-declared `SMS_RECEIVED` receiver** —
   no polling and no long-running service. `SMS_DELIVER` only reaches the
   default SMS app, so don't use it.
+- The one exception is the optional notification listener
+  (`Specification.md` §14, `docs/DECISIONS.md` D13): Android binds it
+  while the owner has granted notification access, and it only answers
+  Android's callbacks. It reads **two apps and nothing else**: the
+  default messaging app and WhatsApp. Don't add other apps, don't read a
+  notification before its package is checked, and keep it free of
+  polling and of work between messages.
+- **`targetSdk` stays below 37** (`docs/DECISIONS.md` D14): built for
+  Android 17, the app would get every code SMS three hours late.
 - **No persistence of message/logs/history.** Only rules + configuration
-  (DataStore). Don't use WorkManager or any queue for SMS (it writes to
-  disk). See `Specification.md` §8.
+  (DataStore). What the notification reader remembers (message times,
+  SHA-256 marks of recent texts) stays in memory and holds no text.
+  Don't use WorkManager or any queue for SMS (it writes to disk). See
+  `Specification.md` §8.
 - Rule engine semantics: **each rule is `match: all` (default) or
   `any` over its enabled predicates; rules are OR'd together.** A rule
   with no enabled predicates never matches. Any enabled rule matching →
@@ -93,8 +110,9 @@ URL, bot name, chat, key, token, home path or APK hash.
   stack, non-goals).
 - `Specification.md` — delivery mechanism, setup flow, rule semantics,
   failure behavior, persistence, permissions, the unattended-operation
-  checklist, end-to-end encryption (§12) and the Mini App (§13).
-- `docs/DECISIONS.md` — the numbered design decisions (D1–D12) and the
+  checklist, end-to-end encryption (§12), the Mini App (§13) and
+  messages read from notifications (§14).
+- `docs/DECISIONS.md` — the numbered design decisions (D1–D14) and the
   defaults that the specification and code comments cite. Add a new
   decision there, with a new number, rather than changing an old one.
 - `CHANGELOG.md` — one entry per released version.
@@ -104,6 +122,7 @@ URL, bot name, chat, key, token, home path or APK hash.
 Toolchain versions are recorded in `Specification.md` §1; confirm with
 the user before changing them. `telegram/` and `crypto/` are pure JVM —
 keep them free of `android.*` imports so their unit tests run on the host.
+In `notify/`, only `MessageNotificationListener` may touch Android.
 The v1 payload format (`Specification.md` §12.2) is permanent: the
 unattended phone can't be updated, so the Mini App must keep decoding
 it. The vectors in `testvectors/crypto-v1.json` are part of that

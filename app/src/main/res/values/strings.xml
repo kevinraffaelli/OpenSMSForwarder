@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SMS Forwarder</string>
+    <!-- Shown in Android's notification access list (Specification §14.5). -->
+    <string name="notification_listener_label">SMS Forwarder: messages and WhatsApp</string>
 </resources>
