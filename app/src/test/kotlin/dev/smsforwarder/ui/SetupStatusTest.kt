@@ -84,6 +84,17 @@ class SetupStatusTest {
     }
 
     @Test
+    fun landing_ignoresNotificationAccess() {
+        // The notification reader is optional (Specification §14.5).
+        for (access in listOf(false, true)) {
+            for (sensitive in listOf(null, false, true)) {
+                val checklist = checklistDone.copy(notificationAccess = access, sensitiveNotificationsAllowed = sensitive)
+                assertEquals(Screen.RULES, landingScreen(emptySet(), checklist))
+            }
+        }
+    }
+
+    @Test
     fun landing_ignoresContactsAndTheRestrictedSettingsHint() {
         // Contacts are only for senderName rules; the hint is shown, not checked.
         for (contacts in listOf(false, true)) {

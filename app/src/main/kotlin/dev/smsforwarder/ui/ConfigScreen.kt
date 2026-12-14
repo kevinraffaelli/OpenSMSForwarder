@@ -69,6 +69,7 @@ fun ConfigScreen(
     onRequestBatteryOpt: () -> Unit,
     onManageUnusedAppRestrictions: () -> Unit,
     onOpenAppInfo: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
 ) {
     var screen by rememberSaveable { mutableStateOf(landing) }
 
@@ -118,6 +119,7 @@ fun ConfigScreen(
                     onRequestBatteryOpt = onRequestBatteryOpt,
                     onManageUnusedAppRestrictions = onManageUnusedAppRestrictions,
                     onOpenAppInfo = onOpenAppInfo,
+                    onOpenNotificationAccess = onOpenNotificationAccess,
                     modifier = modifier,
                 )
                 Screen.RULES -> RulesScreen(

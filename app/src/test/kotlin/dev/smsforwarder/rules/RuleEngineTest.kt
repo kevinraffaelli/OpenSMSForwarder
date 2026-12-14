@@ -176,6 +176,43 @@ class RuleEngineTest {
         assertFalse(predicateMatches(Predicate.SenderName("Alice"), sms(), noContacts))
     }
 
+    // --- Messages read from notifications (§5.3, §14.3) ---
+
+    @Test
+    fun senderName_onANotification_isTheShownSender_withoutContacts() = runTest {
+        // A lookup that would name everybody "Mallory" must not be asked.
+        val contacts = ContactNameLookup { "Mallory" }
+        for (source in listOf(Sms.Source.MESSAGES, Sms.Source.WHATSAPP)) {
+            val shown = sms(from = " Alice Smith ").copy(source = source)
+            assertTrue(predicateMatches(Predicate.SenderName("alice smith"), shown, contacts))
+            assertFalse(predicateMatches(Predicate.SenderName("Mallory"), shown, contacts))
+            assertFalse(predicateMatches(Predicate.SenderName("Alice"), shown, contacts))
+            // No sender shown: never a match, not even for a blank name.
+            assertFalse(predicateMatches(Predicate.SenderName(" "), sms(from = "").copy(source = source), contacts))
+        }
+    }
+
+    @Test
+    fun fromNumber_onANotification_matchesAShownNumberOrSenderId() = runTest {
+        for (source in listOf(Sms.Source.MESSAGES, Sms.Source.WHATSAPP)) {
+            // An unknown sender is shown as its number, a business as its name.
+            assertTrue(predicateMatches(Predicate.FromNumber("082 555 0104"), sms(from = "0825550104").copy(source = source)))
+            assertTrue(predicateMatches(Predicate.FromNumber("mybank"), sms(from = "MyBank").copy(source = source)))
+            // A saved contact is shown by name, so its number doesn't match.
+            assertFalse(predicateMatches(Predicate.FromNumber("0825550104"), sms(from = "Alice Smith").copy(source = source)))
+        }
+    }
+
+    @Test
+    fun bodyRules_applyToEverySource() = runTest {
+        for (source in Sms.Source.entries) {
+            val message = sms(body = "Your OTP is 482913").copy(source = source)
+            assertTrue(predicateMatches(Predicate.Regex("(?i)\\botp\\b"), message))
+            assertTrue(predicateMatches(Predicate.ContainsKeyword("otp"), message))
+            assertTrue(predicateMatches(Predicate.ForwardAll(), message))
+        }
+    }
+
     // --- timeWindow (minutes since midnight; ISO days) ---
 
     private fun window(start: String, end: String, vararg days: Int) = Predicate.TimeWindow(

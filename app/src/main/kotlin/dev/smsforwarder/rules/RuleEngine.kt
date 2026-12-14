@@ -64,7 +64,12 @@ class RuleEngine {
         is Predicate.Regex -> regexMatches(p.pattern, sms.body)
 
         is Predicate.SenderName -> {
-            val resolved = contacts.displayNameFor(sms.from)
+            // Specification §5.3, §14.3: a notification already shows the sender's
+            // name, so it is compared as shown, without a contact lookup.
+            val resolved = when (sms.source) {
+                Sms.Source.SMS -> contacts.displayNameFor(sms.from)
+                Sms.Source.MESSAGES, Sms.Source.WHATSAPP -> sms.from.takeIf { it.isNotBlank() }
+            }
             resolved != null && resolved.trim().equals(p.name.trim(), ignoreCase = true)
         }
 

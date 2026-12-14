@@ -16,6 +16,18 @@
 
     <uses-feature android:name="android.hardware.telephony" android:required="true" />
 
+    <!-- Lets the notification listener ask which app is the default messaging app
+         (Specification §14.1): without it, package visibility hides that app and
+         Telephony.Sms.getDefaultSmsPackage returns null. A messaging app must handle
+         smsto: links. (A query on SMS_DELIVER gives nothing: Android ignores
+         protected broadcasts in queries.) -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
+    </queries>
+
     <application
         android:name=".SmsForwarderApp"
         android:allowBackup="false"
@@ -48,5 +60,22 @@
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>
         </receiver>
+
+        <!-- Second trigger (Specification §14, docs/DECISIONS.md D13): the message
+             notifications of the default messaging app and of WhatsApp. Android binds
+             it only while the owner has granted notification access. Ongoing
+             notifications are never delivered to it. -->
+        <service
+            android:name=".notify.MessageNotificationListener"
+            android:exported="false"
+            android:label="@string/notification_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.notification.disabled_filter_types"
+                android:value="ongoing" />
+        </service>
     </application>
 </manifest>

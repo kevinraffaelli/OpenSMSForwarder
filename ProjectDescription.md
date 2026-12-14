@@ -8,10 +8,11 @@ SMS Forwarder is an Android application for the Google Pixel 8a (Android 12+, AP
 
 The project has two parts: an Android app on the forwarder phone, shipped as a single APK, and a Telegram Mini App that the owner opens on the receiving phone.
 
-The APK contains two components:
+The APK contains two components, and an optional third:
 
 - **Config Activity** — A native Kotlin + Jetpack Compose UI used to connect the Telegram bot, enter the encryption key, check the unattended-setup checklist, and define forwarding rules. It does not need to remain open for forwarding to operate; configuration is persisted on-device.
 - **SMS receiver** — A manifest-declared broadcast receiver for Android's SMS-receive broadcast. Android starts the app for each incoming SMS; the receiver evaluates the configured rules and, if a rule matches, encrypts the message and sends it to Telegram. There is no long-running background service.
+- **Notification listener (optional)** — Some messages never arrive as an SMS: RCS chats, and code SMS that newer Android versions hold back from apps for hours. When the owner grants notification access, Android also calls the app when the phone's default messaging app or WhatsApp shows a new message; the app reads that message from the notification and treats it like an SMS. It reads no other app's notifications. Android binds this listener itself and the app only answers its callbacks: no polling, and no work between messages.
 
 The **Telegram Mini App** is a small web page that runs inside Telegram on the receiving phone, as a layer on top of the chat with the bot. It holds the decryption key and shows each forwarded SMS as plain text; see [Telegram Mini App](#telegram-mini-app).
 
@@ -46,7 +47,7 @@ A Telegram Mini App on the receiving phone is the layer on top of Telegram that 
 
 ## Trigger and Rule Engine
 
-Forwarding is triggered by Android SMS-receive broadcasts (no polling), keeping the app battery-conscious. Rules are configured through the Config Activity and persisted on-device. The following rule types are supported:
+Forwarding is triggered by Android SMS-receive broadcasts (no polling), keeping the app battery-conscious. With the optional notification listener it is also triggered by Android's notification callbacks, for the two apps it reads; the same rules apply to those messages. Rules are configured through the Config Activity and persisted on-device. The following rule types are supported:
 
 - **Contains keyword** — Forward if the SMS body contains a given word or phrase.
 - **From specific number** — Forward if the sender's number matches a configured value.
@@ -64,7 +65,8 @@ All forwarded SMS traffic is sent to a single Telegram chat — the owner's priv
 ## Non-Goals and Constraints
 
 - No SMS, call, or forwarding history is persisted or logged on the forwarder phone, and the Mini App never stores decrypted text.
-- Forwarded SMSs go only to the owner's private chat with the bot, and only as ciphertext. Plain text exists only on the forwarder phone and, after decryption, inside the Mini App; no other channel ever carries SMS content.
+- Forwarded SMSs go only to the owner's private chat with the bot, and only as ciphertext. Plain text exists only on the forwarder phone and, after decryption, inside the Mini App; no other channel ever carries SMS content. The same holds for a message read from a notification.
+- Only the default messaging app's and WhatsApp's notifications are read, and only when the owner has granted notification access. Reading them means the rules run over the phone user's private chats, so that person must have agreed to it.
 - **Trust model:** Telegram's servers, and anyone who can read the chat, see only ciphertext plus metadata: that a message arrived, when, its length rounded up to the next 256 bytes, how many parts it has, and the 8-digit ID of the key. The encryption can't protect against a compromised receiving phone or Telegram app, or whoever controls the host or domain serving the Mini App's page. Nor can it protect against someone who can post as the bot (Telegram itself, or whoever gets the bot token) and gets the owner to open a fake **Read** button: Telegram's secure storage is shared by every page the bot opens, so that page could read the key. Treat the bot token like the key.
 
 ## Technology Stack
@@ -73,7 +75,7 @@ All forwarded SMS traffic is sent to a single Telegram chat — the owner's priv
 |---|---|
 | Language | Kotlin (Android app); HTML + JavaScript (Mini App) |
 | UI | Jetpack Compose (single Config Activity); Telegram Mini App (web page inside Telegram) |
-| Background trigger | Android SMS BroadcastReceiver (manifest-declared, no service) |
+| Background trigger | Android SMS BroadcastReceiver (manifest-declared, no service). Optional: a notification listener bound by Android, for the messaging app's and WhatsApp's message notifications |
 | Delivery | Telegram Bot API over HTTPS (mechanism specified in `Specification.md`) |
 | Encryption | AES-256-GCM with an owner-generated 256-bit key: `javax.crypto` on Android, the Web Crypto API in the Mini App |
 | Persistence | Rules, configuration and the key only (DataStore/Preferences); no message logs. The Mini App stores only the key, in Telegram's secure storage. |

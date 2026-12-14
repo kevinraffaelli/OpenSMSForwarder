@@ -7,6 +7,9 @@ your Telegram. It is made for a phone that is left somewhere on its own:
 you set it up once, and it keeps forwarding with nothing to re-link or
 renew.
 
+If you turn it on, the app also forwards messages that don't arrive as
+SMS: RCS chats and WhatsApp messages, read from their notifications.
+
 Every message is encrypted on the phone with AES-256-GCM before it is
 sent, so Telegram only carries ciphertext. To read a message you tap a
 button in the chat. That opens a small Telegram Mini App, which decrypts
@@ -24,7 +27,9 @@ The app's Setup and Rules screens, and a message opened in the Mini App
 ## How it works
 
 1. An SMS arrives on the forwarder phone. Android starts the app for it:
-   there is no background service and no polling.
+   nothing polls, and the app runs no service of its own. With the
+   optional notification reader, Android also calls the app when the
+   phone's messaging app or WhatsApp shows a new message.
 2. The app checks your rules. If no rule matches, nothing happens.
 3. If a rule matches, the app encrypts the sender, the time and the text
    with your key.
@@ -46,6 +51,11 @@ The project has two parts:
 
 - **Rules** decide what is forwarded: a keyword, a sender, a regular
   expression, a contact name, a time window, or every SMS.
+- **Messages that aren't SMS, if you want them.** With notification
+  access, the app also reads the message notifications of the phone's
+  messaging app and of WhatsApp, and applies the same rules. That covers
+  RCS chats, and the code SMS that Android 17 holds back from apps for
+  three hours. It reads no other app's notifications.
 - **End-to-end encryption.** You generate the key yourself. It never
   passes through Telegram, and neither app shows it again once it is
   saved.
@@ -62,11 +72,13 @@ The project has two parts:
 
 ## Status
 
-Version 1.0.1 ([`CHANGELOG.md`](CHANGELOG.md)). The whole path has been
-tested on a Pixel 8a emulator, with the messages read in Telegram for
-Android, and a trial install of 1.0.0 on a real phone passed on
-2026-11-16. What isn't proven yet is months of unattended running on a
-real forwarder phone. See [Known limitations](#known-limitations).
+Version 1.1.0 ([`CHANGELOG.md`](CHANGELOG.md)). The whole SMS path has
+been tested on a Pixel 8a emulator, with the messages read in Telegram
+for Android, and a trial install of 1.0.0 on a real phone passed on
+2026-11-16. The notification reader, new in 1.1.0, has been tested on
+the emulator with the messaging app, and on 2026-12-14 on a real Pixel
+8a with RCS and WhatsApp messages. What isn't proven yet is months of
+unattended running on a real forwarder phone. See [Known limitations](#known-limitations).
 
 ## What you need
 
@@ -209,16 +221,37 @@ The Setup screen shows the state of the first three:
 - Never force-stop the app: it then gets no SMS until it is opened
   again.
 
+**Optional: messages that aren't SMS.** To also forward RCS chats, the
+code SMS Android 17 holds back, and WhatsApp messages, give the app
+notification access and let it see one-time codes. Both can be done over
+adb while the phone is connected:
+
+```sh
+adb shell cmd notification allow_listener dev.smsforwarder/dev.smsforwarder.notify.MessageNotificationListener
+adb shell cmd appops set --user 0 dev.smsforwarder RECEIVE_SENSITIVE_NOTIFICATIONS allow
+```
+
+Then restart the phone and unlock it, so the second setting takes
+effect. Android 15 and later hide one-time codes from notification
+readers without it, and only adb can change it. The Setup screen's card
+"Messages that aren't SMS" shows the state of both, and its **Open**
+button leads to the first setting. Read [Responsible use](#responsible-use)
+first: the rules then also run over the phone user's private chats.
+
 ### 8. Add rules and switch on
 
 On the **Rules** screen, tap **Add rule** and add at least one rule.
 Then turn **Forward SMS** on, and send the phone an SMS that matches to
-check. Turn USB debugging off when you are done.
+check. Send it as a plain SMS: between two phones that both use RCS
+chats, a test message travels as RCS, which only the notification reader
+sees. Turn USB debugging off when you are done.
 
 ## Using it
 
 - **Reading.** Each forwarded SMS arrives as "🔒 Encrypted SMS" in your
   chat with the bot. Tap **Read**, or a **Part** button, to open it.
+  The first line says where the message was read: "SMS from", "Message
+  from" (the messaging app's notification) or "WhatsApp from".
 - **Keys on your phone.** The **Key** button at the bottom of the Mini
   App opens the key screen, where you add a key with a name, forget one,
   or erase them all. A phone holds 9 keys. On Telegram for Android a
@@ -246,13 +279,15 @@ content.
 A rule has one or more conditions. You choose per rule whether **all**
 of them must match or **any** one is enough. An SMS is forwarded when at
 least one rule matches. Each rule and each condition has its own switch.
+The rules apply to every message the app reads, whatever its source: a
+rule can't be limited to SMS or to WhatsApp.
 
 | Condition | Matches when |
 | --------- | ------------ |
 | Contains keyword | The text contains the word or phrase. Case doesn't matter. |
-| From number | The sender is that number or sender ID, written as the SMS shows it (`+27…` and `0…` are different). |
+| From number | The sender is that number or sender ID, written as the SMS shows it (`+27…` and `0…` are different). A message read from a notification shows a saved contact by name, so this doesn't match it. |
 | Regex | The regular expression matches somewhere in the text. |
-| Sender name | The sender is in the phone's contacts under that name. Needs the contacts permission. |
+| Sender name | The sender is in the phone's contacts under that name. Needs the contacts permission. For a message read from a notification: the name the notification shows. |
 | Time window | The SMS arrives between two times on the chosen weekdays. |
 | Every SMS | Always. |
 
@@ -285,6 +320,24 @@ the trust model, 12 for the encryption and 13 for the Mini App.
   have battery settings of their own that the Setup screen doesn't check.
 - **Telegram for iOS is untested.** Telegram Web can't open messages at
   all, because it has no secure storage for the key.
+- **Not every message is an SMS.** An RCS chat never reaches an app as
+  an SMS, and Android 17 holds back SMS written in an auto-fill format
+  (a code with an app hash, or a last line like `@bank.com #123456`)
+  from other apps for three hours. Without the notification reader,
+  those are not forwarded, or arrive three hours late. MMS is not
+  handled.
+- **The notification reader depends on things that can change.** It
+  reads what the messaging app and WhatsApp put in their notifications,
+  and seeing one-time codes needs an Android setting that only adb can
+  make. None of that is a documented contract, so an update can break
+  it, and on an unattended phone that only shows as messages that stop
+  arriving. It also sees nothing for a muted chat, a chat that is open
+  on the screen, or WhatsApp with notification previews off, and it
+  shows a saved contact by name, not by number. WhatsApp and real RCS
+  messages can't be tested on an emulator.
+- **The app must keep targeting Android 14 (API 34).** Built for
+  Android 17, it would get every code SMS three hours late
+  ([`docs/DECISIONS.md`](docs/DECISIONS.md) D14).
 - **After a restart, nothing is forwarded until the phone is unlocked
   once.** Whether an SMS that arrives before that unlock is forwarded
   afterwards has not been tested.
@@ -347,6 +400,12 @@ More documentation:
 Use SMS Forwarder only with phones and SIM cards that are yours, or that
 you have clear permission to manage. Forwarding another person's
 messages without their consent is illegal in many countries.
+
+With notification access, the app also reads the message notifications
+of the phone's messaging app and of WhatsApp, and your rules run over
+that person's private chats. Only messages that match a rule are
+forwarded, but a broad rule will match personal messages. Their consent
+must cover this, not only SMS.
 
 SMS often carry login codes and other sensitive data. You are
 responsible for how you set up, host and use this software, and for

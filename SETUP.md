@@ -32,7 +32,10 @@ phones and in your password manager.
       signed with another key can't be installed over the app: it needs
       an uninstall, which wipes the token, key and rules.
 - [ ] **The phone's user has agreed**, if the phone is in someone else's
-      everyday use ([`README.md`](README.md), "Responsible use").
+      everyday use ([`README.md`](README.md), "Responsible use"). If you
+      will turn on the notification reader (section 2, step 6), they
+      agreed to that too: the rules then also run over their chats in
+      the messaging app and in WhatsApp.
 - [ ] A laptop with `adb`, the APK and a USB data cable. A second phone
       to send test SMSs.
 
@@ -99,9 +102,41 @@ your PATH, use `$ANDROID_HOME/platform-tools/adb`.
    adb shell appops get $P AUTO_REVOKE_PERMISSIONS_IF_UNUSED                        # ignore
    ```
 
-6. On the **Rules** screen, add the rules. Then turn **Forward SMS** on.
+6. **Optional: messages that aren't SMS** (§14). An RCS chat never
+   reaches the app as an SMS, and Android 17 holds back code SMS in an
+   auto-fill format for three hours. With notification access the app
+   also reads the message notifications of the phone's messaging app
+   and of WhatsApp:
 
-7. Run the acceptance checks. Send the SMSs from the second phone:
+   ```sh
+   adb shell cmd notification allow_listener $P/$P.notify.MessageNotificationListener
+   adb shell cmd appops set --user 0 $P RECEIVE_SENSITIVE_NOTIFICATIONS allow
+   ```
+
+   - The second command lets the app see one-time codes, which Android
+     15 and later hide from notification readers. Only adb can set it.
+     It takes effect when the reader is next bound: **restart the phone
+     and unlock it**, or turn notification access off and on.
+   - The Setup screen's card "Messages that aren't SMS" must then show
+     "Notification access: on" and "One-time codes in notifications:
+     readable". Over adb:
+
+     ```sh
+     adb shell "settings get secure enabled_notification_listeners | tr ':' '\n' | grep $P"   # the listener's name
+     adb shell appops get $P RECEIVE_SENSITIVE_NOTIFICATIONS                                   # allow
+     ```
+
+   - On the phone, the messaging app's and WhatsApp's notifications must
+     be on, with WhatsApp's previews showing the text. A muted chat is
+     not read.
+
+7. On the **Rules** screen, add the rules. Then turn **Forward SMS** on.
+
+8. Run the acceptance checks. Send the SMSs from the second phone, **as
+   plain SMS**: if both phones use RCS chats, the text box says "RCS
+   message" and the test travels as RCS, which only the notification
+   reader forwards. Turn RCS chats off on the sending phone for these
+   checks.
    - A matching SMS arrives as "🔒 Encrypted SMS" and decrypts in the
      Mini App with the right sender, time and text.
    - A non-matching SMS produces nothing.
@@ -113,7 +148,18 @@ your PATH, use `$ANDROID_HOME/platform-tools/adb`.
      reach Telegram". Turn the data back on.
    - With **Forward SMS** off, nothing is forwarded. Turn it back on.
 
-8. Turn **USB debugging** off. Don't force-stop the app (§9 item 6).
+   With the notification reader on (step 6), also:
+   - An RCS message that matches arrives once, and opens with "Message
+     from" as its first line.
+   - A plain SMS still arrives once, with "SMS from".
+   - A message that looks like a one-time code arrives readable. If
+     nothing arrives, the app-op isn't in effect: check it, then restart
+     the phone.
+   - A WhatsApp message that matches arrives once, with "WhatsApp from".
+     One that matches no rule produces nothing.
+   - After a restart and one unlock, an RCS message still arrives.
+
+9. Turn **USB debugging** off. Don't force-stop the app (§9 item 6).
 
 ## 3. Afterwards
 
@@ -123,6 +169,16 @@ your PATH, use `$ANDROID_HOME/platform-tools/adb`.
   no network; the phone off; a force-stop; a restart, until the phone
   is unlocked once (and a SIM PIN, until it is entered). A failed SMS
   is dropped, never sent later.
+- **What stops the notification reader** (§14.6), while SMS forwarding
+  carries on: notification access taken away; **Reset app preferences**
+  in Android's settings, which resets the one-time-code setting; the
+  messaging app's or WhatsApp's notifications turned off, a muted chat,
+  or WhatsApp's previews turned off; an update of Android, the
+  messaging app or WhatsApp that changes what a notification holds.
+  Putting the setting back needs adb, so a visit.
+- **Codes that arrive three hours late** are SMS in an auto-fill format
+  that Android 17 holds back from apps. The notification reader is what
+  forwards them at once.
 - **The phone's user.** If the phone is in everyday use by someone who
   doesn't operate the app, they agreed to it before the install. Tell
   them the app has to stay: Android or Play Protect may show them a
@@ -224,3 +280,5 @@ copy the APK next to the keystore once it is built.
 | `adb devices` shows nothing                       | Use a USB cable that carries data; check that USB debugging is on.     |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE`              | Another build with a different signature is installed (section 2).     |
 | `INSTALL_PARSE_FAILED_NO_CERTIFICATES`            | The APK is unsigned: add the signing properties and rebuild.           |
+| A test message arrives on the phone, nothing is forwarded, no error | It went as RCS or MMS, not SMS (section 2, step 8).  |
+| A code isn't forwarded from a notification, other texts are          | The one-time-code setting isn't in effect (section 2, step 6). |

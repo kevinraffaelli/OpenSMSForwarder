@@ -5,6 +5,7 @@ import dev.smsforwarder.crypto.NonceSource
 import dev.smsforwarder.crypto.PartSplitter
 import dev.smsforwarder.crypto.PayloadV1
 import dev.smsforwarder.crypto.UrlBudget
+import dev.smsforwarder.domain.Sms
 import java.time.ZoneId
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
@@ -23,6 +24,25 @@ class MessageFormatterPartsTest {
     fun smsParts_useTheV1TemplateWithSeconds() {
         val parts = MessageFormatter.smsParts("+15551234567", "Your code is 123456", 0L, budget45, ZoneOffset.UTC)
         assertEquals(listOf("SMS from +15551234567\n1970-01-01T00:00:00\nYour code is 123456"), parts)
+    }
+
+    @Test
+    fun smsParts_firstLineNamesTheSource() {
+        fun firstLine(source: Sms.Source) =
+            MessageFormatter.smsParts("Alice", "hi", 0L, budget45, ZoneOffset.UTC, source).single().substringBefore('\n')
+
+        assertEquals("SMS from Alice", firstLine(Sms.Source.SMS))
+        assertEquals("Message from Alice", firstLine(Sms.Source.MESSAGES))
+        assertEquals("WhatsApp from Alice", firstLine(Sms.Source.WHATSAPP))
+    }
+
+    @Test
+    fun smsParts_repeatTheSourceLineInEveryPart() {
+        val parts = MessageFormatter.smsParts(
+            "Alice", "x".repeat(3 * budget45), 0L, budget45, ZoneOffset.UTC, Sms.Source.WHATSAPP,
+        )
+        assertEquals(3, parts.size)
+        assertTrue(parts.all { it.startsWith("WhatsApp from Alice\n1970-01-01T00:00:00\n") })
     }
 
     @Test

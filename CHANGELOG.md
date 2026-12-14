@@ -5,6 +5,34 @@ Notable changes to SMS Forwarder. Versions are the Android app's
 deployed files is listed here, because published copies then need a
 redeploy.
 
+## 1.1.0 — 2026-12-14
+
+### Added
+
+- **Messages that don't arrive as SMS.** With notification access, the
+  app also reads the message notifications of the phone's default
+  messaging app and of WhatsApp, and forwards what matches a rule, the
+  same way as an SMS (Specification §14, `docs/DECISIONS.md` D13). This
+  covers RCS chats and the code SMS that Android 17 withholds from apps
+  for three hours. It is optional: without notification access the app
+  works as before.
+- The Setup screen has a card "Messages that aren't SMS", with the state
+  of notification access and, on Android 15 and later, whether one-time
+  codes are readable. That needs an Android setting only adb can make
+  (`SETUP.md`).
+- The first line of a forwarded message names its source: "SMS from",
+  "Message from" or "WhatsApp from".
+
+### Changed
+
+- A sender-name rule compares the name a notification shows, for a
+  message read from one. For an SMS nothing changed.
+- `docs/DECISIONS.md` D14: the app keeps targeting API 34. Built for
+  Android 17, it would get every code SMS three hours late.
+
+The Mini App's files didn't change, so a published copy needs no
+redeploy. An update from 1.0.x keeps the token, key and rules.
+
 ## 1.0.1 — 2026-11-17
 
 First public release.
